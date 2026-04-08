@@ -32,11 +32,35 @@ logger = logging.getLogger("kaifvpn_bot")
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
-ADMIN_IDS = {
-    int(x.strip())
-    for x in os.getenv("ADMIN_IDS", "").split(",")
-    if x.strip().isdigit()
-}
+
+
+def parse_admin_ids() -> set[int]:
+    raw = os.getenv("ADMIN_IDS", "").strip()
+
+    # Обратная совместимость со старым ADMIN_ID
+    if not raw:
+        raw = os.getenv("ADMIN_ID", "").strip()
+
+    # Фолбэк на 2 твоих ID, если в .env ничего не указано
+    if not raw:
+        raw = "826990175,1724297404"
+
+    result = set()
+    for part in raw.replace("\n", ",").replace(";", ",").split(","):
+        part = part.strip()
+        if part.isdigit():
+            result.add(int(part))
+
+    return result
+
+
+ADMIN_IDS = parse_admin_ids()
+
+
+def is_admin(user_id: int) -> bool:
+    return user_id in ADMIN_IDS
+
+
 VPN_KEY = os.getenv("VPN_KEY")
 
 PAYMENT_CARD = os.getenv("PAYMENT_CARD", "")
@@ -59,13 +83,15 @@ SUBSCRIPTION_PERIOD = os.getenv("SUBSCRIPTION_PERIOD", "12 месяцев")
 if not BOT_TOKEN:
     raise ValueError("BOT_TOKEN не найден в .env")
 if not ADMIN_IDS:
-    raise ValueError("ADMIN_IDS не найден в .env")
+    raise ValueError("ADMIN_IDS/ADMIN_ID не найден в .env")
 if not VPN_KEY:
     raise ValueError("VPN_KEY не найден в .env")
 if not PAYMENT_CARD:
     raise ValueError("PAYMENT_CARD не найден в .env")
 if not PAYMENT_PHONE:
     raise ValueError("PAYMENT_PHONE не найден в .env")
+
+logger.info("Загружены ADMIN_IDS: %s", sorted(ADMIN_IDS))
 
 # ================= INIT =================
 
@@ -87,6 +113,7 @@ def start_text(first_name: str | None) -> str:
         "• приватность без лишнего шума\n\n"
         "Выберите нужный раздел ниже 👇"
     )
+
 
 BUY_TEXT = (
     "💎 <b>Премиум-доступ</b>\n\n"
@@ -575,7 +602,7 @@ def main_menu(user_id: int | None = None):
         [InlineKeyboardButton(text="💬 Поддержка", url=SUPPORT_URL)],
     ]
 
-    if user_id in ADMIN_IDS:
+    if user_id is not None and is_admin(user_id):
         keyboard.insert(0, [InlineKeyboardButton(text="🛠 Админ панель", callback_data="admin_panel")])
 
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
@@ -829,7 +856,7 @@ async def paid(callback: CallbackQuery):
 async def receipt(message: Message):
     user_id = message.from_user.id
 
-    if user_id in ADMIN_IDS:
+    if is_admin(user_id):
         return
 
     if not await is_waiting(user_id):
@@ -886,7 +913,7 @@ async def receipt(message: Message):
 
 @dp.callback_query(F.data == "admin_panel")
 async def admin_panel(callback: CallbackQuery):
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -902,7 +929,7 @@ async def admin_panel(callback: CallbackQuery):
 async def confirm(callback: CallbackQuery):
     await callback.answer()
 
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -941,7 +968,7 @@ async def confirm(callback: CallbackQuery):
 async def reject(callback: CallbackQuery):
     await callback.answer()
 
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1054,7 +1081,7 @@ async def sub(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "stats")
 async def stats(callback: CallbackQuery):
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1068,7 +1095,7 @@ async def stats(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "waiting_list")
 async def waiting_list(callback: CallbackQuery):
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1091,7 +1118,7 @@ async def waiting_list(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("open_waiting_"))
 async def open_waiting(callback: CallbackQuery):
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1126,7 +1153,7 @@ async def open_waiting(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "paid_list")
 async def paid_list(callback: CallbackQuery):
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1149,7 +1176,7 @@ async def paid_list(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("open_paid_"))
 async def open_paid(callback: CallbackQuery):
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1237,7 +1264,7 @@ async def open_paid(callback: CallbackQuery):
 
 @dp.callback_query(F.data == "repeat_key_blocked_list")
 async def repeat_key_blocked_list(callback: CallbackQuery):
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1260,7 +1287,7 @@ async def repeat_key_blocked_list(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("open_repeat_blocked_"))
 async def open_repeat_blocked(callback: CallbackQuery):
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1306,7 +1333,7 @@ async def open_repeat_blocked(callback: CallbackQuery):
 async def block_repeat_key(callback: CallbackQuery):
     await callback.answer()
 
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1353,7 +1380,7 @@ async def block_repeat_key(callback: CallbackQuery):
 async def unblock_repeat_key(callback: CallbackQuery):
     await callback.answer()
 
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1402,7 +1429,7 @@ async def unblock_repeat_key(callback: CallbackQuery):
 async def clear_waiting_confirm(callback: CallbackQuery):
     await callback.answer()
 
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1417,7 +1444,7 @@ async def clear_waiting_confirm(callback: CallbackQuery):
 async def clear_waiting_yes(callback: CallbackQuery):
     await callback.answer()
 
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
@@ -1447,7 +1474,7 @@ async def clear_waiting_yes(callback: CallbackQuery):
 async def clear_waiting_no(callback: CallbackQuery):
     await callback.answer()
 
-    if callback.from_user.id not in ADMIN_IDS:
+    if not is_admin(callback.from_user.id):
         await callback.answer("Нет доступа", show_alert=True)
         return
 
